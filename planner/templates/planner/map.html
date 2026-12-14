@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Fuel Atlas · US route planner</title>
+  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <!-- Non-blocking, so an unreachable font host never delays the page. -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700&display=swap" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <style>
+    * { box-sizing: border-box }
+    :root { --ink:#142f32; --sign:#12695e; --muted:#587270; --line:#e1e6e5; --caution:#9a4f05; --error:#982715 }
+    body { margin:0; font:15px/1.45 Overpass,system-ui,sans-serif; color:var(--ink); background:#f7f8f5 }
+    main { display:grid; grid-template-columns:390px 1fr; height:100dvh }
+    aside { background:white; overflow:auto; z-index:2; border-right:1px solid var(--line) }
+    header, form, #results { padding:24px 26px }
+    header { display:flex; align-items:center; padding-bottom:0 }
+    h1 { display:flex; gap:10px; align-items:center; font-size:22px; letter-spacing:-.5px; margin:0 }
+    h1 svg { color:var(--sign) }
+    #json { margin-left:auto; color:var(--sign); font-size:13px; font-weight:600; padding:8px 0 8px 12px }
+    form { display:grid; gap:10px; border-bottom:1px solid var(--line) }
+    form > div { position:relative }
+    form label { display:flex; gap:8px; align-items:center; height:48px; border:1px solid #cfdad6; border-radius:4px; padding:0 14px }
+    form label:focus-within { outline:2px solid var(--sign); outline-offset:1px }
+    form label span { width:52px; color:var(--muted); font-size:13px }
+    input, button { font:inherit; color:inherit; border:0; background:none }
+    form input { width:100%; outline:none; font-weight:600 }
+    [hidden] { display:none !important }
+    .place-options { position:absolute; z-index:1; top:52px; left:0; right:0; margin:0; padding:3px; list-style:none; background:white; border:1px solid #cfdad6; border-radius:4px; box-shadow:0 6px 18px #142f3229; max-height:225px; overflow:auto }
+    .place-options li { padding:9px 12px; border-radius:2px; cursor:pointer }
+    .place-options li:hover, .place-options [aria-selected="true"] { background:#e6f3ee }
+    .place-status { padding:4px 0 0 }
+    button { cursor:pointer; width:100% }
+    a:focus-visible, button:focus-visible { outline:2px solid var(--ink); outline-offset:2px }
+    form button { border-radius:4px; background:var(--sign); color:white; padding:13px; font-weight:700 }
+    form button:hover { background:#105b52 }
+    button:disabled { opacity:.65; cursor:progress }
+    small { color:var(--muted); font-size:13px; display:block }
+    #error { color:var(--error); font-weight:500 }
+    #results { padding-top:18px; font-variant-numeric:tabular-nums }
+    .empty { margin:4px 0 0; color:var(--muted) }
+    .plan { background:var(--sign); color:white; border-radius:6px; padding:18px 18px 16px; outline:2px solid white; outline-offset:-9px }
+    .run { margin:0; font-size:14px; font-weight:600 }
+    .plan .dist { margin:2px 0 12px; font-size:14px }
+    .plan dl { margin:0; display:grid; grid-template-columns:1fr auto; align-items:baseline; gap:4px 12px; font-size:14px }
+    .plan dt, .plan dd { margin:0 }
+    .plan dd { font-weight:600 }
+    .plan .total { font-size:24px; font-weight:700 }
+    .plan .part { font-size:13px; opacity:.85 }
+    .plan dt.part { padding-left:12px }
+    .note { font-size:13px; color:var(--muted); margin:10px 0 18px }
+    h2 { font-size:17px; letter-spacing:-.4px; margin:0 }
+    .stop { text-align:left; display:grid; grid-template-columns:28px 1fr auto; align-items:baseline; gap:12px; border-bottom:1px solid #e5ece9; padding:10px 0 }
+    .stop:hover { background:#f4f9f7 }
+    .stop strong { font-size:15px }
+    .stop small { margin-top:3px }
+    .stop .guess { color:var(--caution); font-size:12px }
+    .amount { text-align:right }
+    .amount b { font-size:20px; line-height:1.2; letter-spacing:-.4px }
+    .amount b small { display:inline; font-weight:400 }
+    .amount .pergal { color:var(--ink) }
+    .pergal sup { font-size:.7em; line-height:0 }
+    .num,.pin { display:grid; place-items:center; width:28px; height:28px; border-radius:100%; font:700 14px Overpass,system-ui,sans-serif; background:var(--sign); color:white }
+    .pin { border:2px solid white; box-shadow:0 1px 5px #142f3277 }
+    .end { background:white; color:var(--sign); border-color:var(--sign) }
+    #map { background:#dee8e6; isolation:isolate }
+    .state-label { text-align:center; font:600 12px Overpass,system-ui,sans-serif; color:#526b66; letter-spacing:1px }
+    .leaflet-popup-content { font:14px/1.5 Overpass,system-ui,sans-serif }
+    @media(max-width:760px){
+      main { height:auto; grid-template-columns:1fr }
+      #map { grid-row:1; height:42dvh }
+      aside { overflow:visible }
+      header,form,#results { padding:16px 20px }
+      header { padding-bottom:0 }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <aside>
+    <header>
+      <h1><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M8 6h9a3 3 0 0 1 0 6H7a3 3 0 0 0 0 6h9"/></svg>Fuel Atlas</h1>
+      <a id="json" hidden>View JSON</a>
+    </header>
+    <form>
+      {% for field, caption, placeholder in location_fields %}
+      <div>
+        <label><span>{{ caption }}</span><input type="text" name="{{ field }}" required maxlength="240" autocomplete="off" placeholder="{{ placeholder }}" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="{{ field }}-options" aria-describedby="{{ field }}-status"></label>
+        <input type="hidden" name="{{ field }}_token">
+        <ul class="place-options" id="{{ field }}-options" role="listbox" aria-label="{{ caption }} suggestions" hidden></ul>
+        <small class="place-status" id="{{ field }}-status" role="status" hidden></small>
+      </div>
+      {% endfor %}
+      <small>Search for a US place, street address, city or ZIP code.</small>
+      <input type="hidden" name="initial_range">
+      <button>Plan route</button>
+      <div id="error" role="alert"></div>
+    </form>
+    <section id="results" aria-live="polite"><p class="empty">Plan a route to see the distance, the fuel cost and where to stop.</p></section>
+  </aside>
+  <div id="map" aria-label="Route map"></div>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+  const $ = selector => document.querySelector(selector);
+  // Leaflet has no reduced-motion handling of its own.
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const map = L.map("map", {zoomSnap:0.25, maxZoom:19, zoomAnimation:!still, fadeAnimation:!still, markerZoomAnimation:!still}).fitBounds([[24.5,-125],[49.5,-66.5]]);
+  map.attributionControl.addAttribution('© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, <a href="https://www.openstreetmap.org/fixthemap">Fix the map</a>, OSRM / FOSSGIS, <a href="https://www.geonames.org/">GeoNames</a>, All The Places');
+  const streets = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png");
+  const states = L.layerGroup([], {attribution:"Natural Earth"});
+  map.createPane("boundaries").style.zIndex = 300;
+  states.on("add", async () => {
+    if (states.getLayers().length) return;
+    const response = await fetch("{% url 'planner:state-boundaries' %}");
+    const boundaries = await response.json();
+    L.geoJSON(boundaries, {
+      pane:"boundaries", interactive:false,
+      style:{color:"#a9beb7", weight:1, fillColor:"#f7f7ef", fillOpacity:1}
+    }).addTo(states);
+    for (const {properties: state} of boundaries.features) {
+      const icon = L.divIcon({className:"state-label", html:state.postal, iconSize:[28,16]});
+      L.marker([state.latitude, state.longitude], {
+        icon, pane:"boundaries", interactive:false, keyboard:false
+      }).addTo(states);
+    }
+  });
+  L.control.layers({"Street map":streets, "State map":states}, {}, {collapsed:false}).addTo(map);
+  streets.on("tileerror", () => {
+    if (map.hasLayer(streets)) {
+      map.removeLayer(streets);
+      states.addTo(map);
+    }
+  });
+  streets.addTo(map);
+  const layer = L.featureGroup().addTo(map);
+  const usd = n => "$" + n.toFixed(2);
+  // Fuel prices are posted to a tenth of a cent, with that digit raised.
+  const price = n => "$" + n.toFixed(3).slice(0,-1) + "<sup>" + n.toFixed(3).at(-1) + "</sup>";
+  const form = $("form"), query = new URLSearchParams(location.search);
+  form.elements.start.value = query.get("start") ?? "Chicago, IL";
+  form.elements.finish.value = query.get("finish") ?? "Dallas, TX";
+  form.elements.initial_range.value = query.get("initial_range") ?? "";
+
+  function autocomplete(field) {
+    const input = form.elements[field], token = form.elements[field + "_token"];
+    const options = $("#" + field + "-options"), status = $("#" + field + "-status");
+    token.value = query.get(token.name) ?? "";
+    let timer, request, matches = [], active = -1;
+
+    function close() {
+      clearTimeout(timer);
+      request?.abort();
+      options.replaceChildren();
+      options.hidden = status.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+      input.removeAttribute("aria-activedescendant");
+      matches = [];
+      active = -1;
+    }
+
+    function select(index) {
+      const place = matches[index];
+      input.value = place.label;
+      token.value = place.token;
+      close();
+    }
+
+    input.addEventListener("input", () => {
+      token.value = "";
+      close();
+      const value = input.value.trim();
+      if (value.length < 3) return;
+      timer = setTimeout(async () => {
+        const controller = new AbortController();
+        request = controller;
+        try {
+          const params = new URLSearchParams({q: value});
+          const response = await fetch("{% url 'planner:places' %}?" + params, {signal:controller.signal});
+          if (!response.ok) throw new Error();
+          const data = await response.json();
+          if (controller.signal.aborted) return;
+          matches = data.results;
+          matches.forEach((place, index) => {
+            const item = document.createElement("li");
+            item.id = field + "-option-" + index;
+            item.setAttribute("role", "option");
+            item.setAttribute("aria-selected", "false");
+            item.textContent = place.label;
+            item.addEventListener("pointerdown", event => event.preventDefault());
+            item.addEventListener("click", () => select(index));
+            options.append(item);
+          });
+          options.hidden = !matches.length;
+          input.setAttribute("aria-expanded", String(Boolean(matches.length)));
+          if (!matches.length) {
+            status.textContent = "No US places found.";
+            status.hidden = false;
+          }
+        } catch {
+          if (controller.signal.aborted) return;
+          status.textContent = "Suggestions unavailable. You can still submit a city and state or ZIP.";
+          status.hidden = false;
+        }
+      }, 450);
+    });
+
+    input.addEventListener("keydown", event => {
+      if (event.key === "Escape") return close();
+      if (!matches.length) return;
+      if (event.key === "Enter" && active >= 0) {
+        event.preventDefault();
+        return select(active);
+      }
+      if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
+      event.preventDefault();
+      if (active < 0) active = event.key === "ArrowDown" ? 0 : matches.length - 1;
+      else active = (active + (event.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length;
+      Array.from(options.children).forEach((item, index) =>
+        item.setAttribute("aria-selected", String(index === active))
+      );
+      input.setAttribute("aria-activedescendant", options.children[active].id);
+      options.children[active].scrollIntoView({block:"nearest"});
+    });
+    input.addEventListener("blur", close);
+    return close;
+  }
+
+  const closeSuggestions = [autocomplete("start"), autocomplete("finish")];
+
+  function marker(coords, label, description, endpoint=false) {
+    const icon = L.divIcon({className:"pin" + (endpoint ? " end" : ""), html:label, iconSize:[28,28]});
+    const popup = document.createElement("div");
+    popup.innerText = description;
+    return L.marker([coords[1],coords[0]], {icon}).bindPopup(popup).addTo(layer);
+  }
+
+  function display(data) {
+    const line = L.geoJSON(data.geometry, {color:"#12695e",weight:5}).addTo(layer);
+    map.fitBounds(line.getBounds(), {padding:[40,40], animate:!still});
+    marker(data.geometry.coordinates[0], "A", data.start, true);
+    marker(data.geometry.coordinates.at(-1), "B", data.finish, true);
+    const section = $("#results");
+    const tank = data.vehicle.initial_gallons;
+    section.innerHTML = `
+      <div class="plan">
+        <p class="run"></p>
+        <p class="dist">${data.distance_miles.toLocaleString("en-US",{maximumFractionDigits:1})} mi on ${data.fuel_used_gallons.toFixed(1)} gal</p>
+        <dl>
+          <dt>Total fuel cost</dt><dd class="total">${usd(data.total_fuel_cost_usd)}</dd>
+          <dt class="part">Bought at stops</dt><dd class="part">${usd(data.spent_at_stops_usd)}</dd>
+          <dt class="part">Starting tank (estimated)</dt><dd class="part">${usd(data.initial_fuel_estimate.cost_usd)}</dd>
+        </dl>
+      </div>
+      <p class="note">The starting-tank figure is an estimate from the nearest matched price. ${tank < 50 ? "This trip starts with " + tank + " gal, " + tank * 10 + " miles of range." : "A full 50-gallon tank at 10 miles per gallon gives 500 miles between stops."}</p>
+      <h2>${data.stops.length ? "Fuel stops ("+data.stops.length+")" : "No fuel stops needed"}</h2>`;
+    section.querySelector(".run").textContent = data.start + " to " + data.finish;
+    data.stops.forEach((s, i) => {
+      const pin = marker(s.coordinates, i+1, `${s.name}\n${s.address}\n${s.city}, ${s.state}\nMile ${s.mile.toFixed(1)}\n$${s.price_per_gallon_usd.toFixed(3)} per gallon\nBuy ${s.gallons.toFixed(2)} gal for ${usd(s.cost_usd)}`);
+      const button = document.createElement("button");
+      button.className = "stop";
+      button.innerHTML = `<span class="num">${i+1}</span><div><strong></strong><small></small><small class="guess" hidden>Approximate location</small></div>
+        <div class="amount"><b>${s.gallons.toFixed(2)} <small>gal</small></b><small class="pergal">${price(s.price_per_gallon_usd)} per gallon</small><small>${usd(s.cost_usd)}</small></div>`;
+      button.querySelector("strong").textContent = s.city + ", " + s.state;
+      button.querySelector("small").textContent = s.name + " at mile " + s.mile.toFixed(1);
+      button.querySelector(".guess").hidden = !["osm_nearby", "osm_city", "unique_city"].includes(s.match);
+      button.onclick = () => {
+        if (innerWidth <= 760) $("#map").scrollIntoView();
+        map.setView(pin.getLatLng(),12, {animate:!still});
+        pin.openPopup();
+      };
+      section.append(button);
+    });
+    const reset = document.createElement("button");
+    reset.textContent = "Show full route";
+    reset.style.padding = "15px";
+    reset.onclick = () => { map.closePopup(); map.fitBounds(line.getBounds(), {padding:[40,40], animate:!still}); };
+    section.append(reset);
+  }
+
+  async function plan(event) {
+    event?.preventDefault();
+    closeSuggestions.forEach(close => close());
+    const params = new URLSearchParams(new FormData(form));
+    ["start_token", "finish_token", "initial_range"].forEach(name => {
+      if (!params.get(name)) params.delete(name);
+    });
+    const url = "{% url 'planner:route' %}?" + params;
+    const button = $("form button");
+    button.disabled = true;
+    button.textContent = "Planning…";
+    layer.clearLayers();
+    $("#error").textContent = $("#results").textContent = "";
+    $("#json").hidden = true;
+    try {
+      const response = await fetch(url);
+      const data = await response.json();
+      if (!response.ok) {
+        $("#error").textContent = data.error.message;
+        return;
+      }
+      history.replaceState(null, "", data.map_url);
+      const selected = new URL(data.map_url).searchParams;
+      for (const field of ["start", "finish", "start_token", "finish_token", "initial_range"]) {
+        form.elements[field].value = selected.get(field) ?? "";
+      }
+      $("#json").href = "{% url 'planner:route' %}?" + selected;
+      $("#json").hidden = false;
+      display(data);
+    } catch {
+      $("#error").textContent = "The route did not load. Check your connection and try again.";
+    } finally {
+      button.disabled = false;
+      button.textContent = "Plan route";
+    }
+  }
+  form.onsubmit = plan;
+  if (query.has("start") && query.has("finish")) plan();
+</script>
+</body>
+</html>

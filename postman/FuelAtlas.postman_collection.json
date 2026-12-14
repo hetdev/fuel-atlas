@@ -1,0 +1,243 @@
+{
+  "info": {
+    "name": "Fuel Atlas",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8000"
+    }
+  ],
+  "item": [
+    {
+      "name": "Chicago to Dallas · multiple stops",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/api/route/?start=Chicago%2C%20IL&finish=Dallas%2C%20TX",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "Chicago, IL"
+            },
+            {
+              "key": "finish",
+              "value": "Dallas, TX"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "const trip = pm.response.json();",
+              "pm.test(\"Map URL and GeoJSON are available\", () => {",
+              "    pm.expect(trip.map_url).to.include(\"/map/?\");",
+              "    pm.expect(trip.geometry.type).to.eql(\"LineString\");",
+              "    pm.expect(trip.geometry.coordinates.length).to.be.above(1);",
+              "});",
+              "pm.test(\"Every leg fits the tank\", () => {",
+              "    let last = 0, fuel = 50;",
+              "    for (const stop of trip.stops) {",
+              "        pm.expect(stop.mile).to.be.above(last);",
+              "        fuel -= (stop.mile - last) / 10;",
+              "        pm.expect(fuel).to.be.at.least(-0.001);",
+              "        fuel += stop.gallons;",
+              "        pm.expect(fuel).to.be.at.most(50.001);",
+              "        last = stop.mile;",
+              "    }",
+              "    pm.expect(fuel * 10 + 0.01).to.be.at.least(trip.distance_miles - last);",
+              "});",
+              "pm.test(\"Fuel volume and costs reconcile\", () => {",
+              "    const spend = trip.stops.reduce((sum, s) => sum + s.cost_usd, 0);",
+              "    pm.expect(trip.spent_at_stops_usd).to.be.closeTo(spend, 0.001);",
+              "    pm.expect(trip.total_fuel_cost_usd).to.be.closeTo(spend + trip.initial_fuel_estimate.cost_usd, 0.001);",
+              "    pm.expect(trip.distance_miles / 10).to.be.closeTo(trip.fuel_used_gallons, 0.001);",
+              "});",
+              "pm.test(\"Includes refueling\", () => pm.expect(trip.stops).not.to.be.empty);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Repeat the request · cached",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/api/route/?start=Chicago%2C%20IL&finish=Dallas%2C%20TX",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "Chicago, IL"
+            },
+            {
+              "key": "finish",
+              "value": "Dallas, TX"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "const trip = pm.response.json();",
+              "pm.test(\"Map URL and GeoJSON are available\", () => {",
+              "    pm.expect(trip.map_url).to.include(\"/map/?\");",
+              "    pm.expect(trip.geometry.type).to.eql(\"LineString\");",
+              "    pm.expect(trip.geometry.coordinates.length).to.be.above(1);",
+              "});",
+              "pm.test(\"Every leg fits the tank\", () => {",
+              "    let last = 0, fuel = 50;",
+              "    for (const stop of trip.stops) {",
+              "        pm.expect(stop.mile).to.be.above(last);",
+              "        fuel -= (stop.mile - last) / 10;",
+              "        pm.expect(fuel).to.be.at.least(-0.001);",
+              "        fuel += stop.gallons;",
+              "        pm.expect(fuel).to.be.at.most(50.001);",
+              "        last = stop.mile;",
+              "    }",
+              "    pm.expect(fuel * 10 + 0.01).to.be.at.least(trip.distance_miles - last);",
+              "});",
+              "pm.test(\"Fuel volume and costs reconcile\", () => {",
+              "    const spend = trip.stops.reduce((sum, s) => sum + s.cost_usd, 0);",
+              "    pm.expect(trip.spent_at_stops_usd).to.be.closeTo(spend, 0.001);",
+              "    pm.expect(trip.total_fuel_cost_usd).to.be.closeTo(spend + trip.initial_fuel_estimate.cost_usd, 0.001);",
+              "    pm.expect(trip.distance_miles / 10).to.be.closeTo(trip.fuel_used_gallons, 0.001);",
+              "});",
+              "pm.test(\"Same route served from cache\", () => pm.expect(pm.response.headers.get(\"X-Route-Cache\")).to.eql(\"HIT\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Austin to Houston · no stops",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/api/route/?start=Austin%2C%20TX&finish=Houston%2C%20TX",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "Austin, TX"
+            },
+            {
+              "key": "finish",
+              "value": "Houston, TX"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "const trip = pm.response.json();",
+              "pm.test(\"Map URL and GeoJSON are available\", () => {",
+              "    pm.expect(trip.map_url).to.include(\"/map/?\");",
+              "    pm.expect(trip.geometry.type).to.eql(\"LineString\");",
+              "    pm.expect(trip.geometry.coordinates.length).to.be.above(1);",
+              "});",
+              "pm.test(\"Every leg fits the tank\", () => {",
+              "    let last = 0, fuel = 50;",
+              "    for (const stop of trip.stops) {",
+              "        pm.expect(stop.mile).to.be.above(last);",
+              "        fuel -= (stop.mile - last) / 10;",
+              "        pm.expect(fuel).to.be.at.least(-0.001);",
+              "        fuel += stop.gallons;",
+              "        pm.expect(fuel).to.be.at.most(50.001);",
+              "        last = stop.mile;",
+              "    }",
+              "    pm.expect(fuel * 10 + 0.01).to.be.at.least(trip.distance_miles - last);",
+              "});",
+              "pm.test(\"Fuel volume and costs reconcile\", () => {",
+              "    const spend = trip.stops.reduce((sum, s) => sum + s.cost_usd, 0);",
+              "    pm.expect(trip.spent_at_stops_usd).to.be.closeTo(spend, 0.001);",
+              "    pm.expect(trip.total_fuel_cost_usd).to.be.closeTo(spend + trip.initial_fuel_estimate.cost_usd, 0.001);",
+              "    pm.expect(trip.distance_miles / 10).to.be.closeTo(trip.fuel_used_gallons, 0.001);",
+              "});",
+              "pm.test(\"No purchases on a short trip\", () => pm.expect(trip.stops).to.be.empty);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Non-US location · rejected",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/api/route/?start=Toronto%2C%20ON&finish=Dallas%2C%20TX",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "route",
+            ""
+          ],
+          "query": [
+            {
+              "key": "start",
+              "value": "Toronto, ON"
+            },
+            {
+              "key": "finish",
+              "value": "Dallas, TX"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));",
+              "const trip = pm.response.json();",
+              "pm.test(\"Invalid city or state\", () => pm.expect(trip.error.code).to.eql(\"invalid_location\"));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.py[cod]
+.DS_Store
+.env
+*.sqlite3
+.coverage
+.ruff_cache/
+data/.cache/
+reports/station-coverage.csv
+
+# Local presentation materials
+/.idea
