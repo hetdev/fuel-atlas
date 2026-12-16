@@ -12,7 +12,7 @@ from .catalog import Point
 
 METERS_PER_MILE = 1609.344
 _lock = threading.Lock()
-_last_request = 0.0
+_next_request = 0.0
 
 
 class RoutingError(Exception):
@@ -34,12 +34,20 @@ class Route:
 
 
 def throttle():
-    global _last_request
+    global _next_request
+    interval = settings.OSRM_INTERVAL
+    if interval <= 0:
+        return
+    max_wait = getattr(settings, "OSRM_MAX_WAIT", 5.0)
     with _lock:
-        delay = _last_request + settings.OSRM_INTERVAL - time.monotonic()
-        if delay > 0:
-            time.sleep(delay)
-        _last_request = time.monotonic()
+        now = time.monotonic()
+        scheduled = max(now, _next_request)
+        delay = scheduled - now
+        if delay > max_wait:
+            raise RoutingError("Routing rate limit queue full")
+        _next_request = scheduled + interval
+    if delay > 0:
+        time.sleep(delay)
 
 
 def drive(points: list[Point]) -> Route:

@@ -27,7 +27,14 @@ def itinerary(start, finish, initial):
 
 
 def plan(start, finish, initial_range=RANGE):
-    key = "route:" + ":".join(map(str, (*start.point, *finish.point, initial_range)))
+    initial_range = round(float(initial_range), 1)
+    if not (0 < initial_range <= RANGE):
+        raise ValueError(f"initial_range must be in (0, {RANGE}]")
+    key = (
+        "route:"
+        + ":".join(map(str, (*start.point, *finish.point)))
+        + f":{initial_range:.1f}"
+    )
     result = cache.get(key)
     if result is not None:
         return result, True

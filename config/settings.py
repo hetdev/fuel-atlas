@@ -46,9 +46,20 @@ MIDDLEWARE = [
 TEMPLATES = [
     {"BACKEND": "django.template.backends.django.DjangoTemplates", "APP_DIRS": True}
 ]
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "default",
+    },
+    "throttle": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "throttle",
+    },
+}
 OSRM_URL = os.getenv("OSRM_URL", "https://routing.openstreetmap.de/routed-car").rstrip(
     "/"
 )
 OSRM_INTERVAL = 1.0 if "routing.openstreetmap.de" in OSRM_URL else 0.0
+OSRM_MAX_WAIT = float(os.getenv("OSRM_MAX_WAIT", "5.0"))
 
 PHOTON_URL = os.getenv("PHOTON_URL", "https://photon.komoot.io").rstrip("/")
