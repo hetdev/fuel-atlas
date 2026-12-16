@@ -1,4 +1,5 @@
 import os
+import stat
 from pathlib import Path
 from secrets import token_urlsafe
 
@@ -11,14 +12,38 @@ def secret_key():
         return key
     path = BASE_DIR / "data" / ".cache" / "secret_key"
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a+") as file:
-            file.seek(0)
-            key = file.read()
-            if not key:
-                key = token_urlsafe(48)
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(path.parent, 0o700)
+        try:
+            if stat.S_IMODE(path.stat().st_mode) & 0o077:
+                os.chmod(path, 0o600)
+            if key := path.read_text(encoding="utf-8").strip():
+                return key
+        except FileNotFoundError:
+            pass
+
+        key = token_urlsafe(48)
+        tmp_path = path.parent / f".secret_key.{os.getpid()}.{token_urlsafe(8)}.tmp"
+        try:
+            fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as file:
                 file.write(key)
-        return key
+            os.chmod(tmp_path, 0o600)
+            try:
+                os.link(tmp_path, path)
+                return key
+            except FileExistsError:
+                if stat.S_IMODE(path.stat().st_mode) & 0o077:
+                    os.chmod(path, 0o600)
+                if existing := path.read_text(encoding="utf-8").strip():
+                    return existing
+                os.replace(tmp_path, path)
+                return key
+        finally:
+            try:
+                tmp_path.unlink()
+            except FileNotFoundError:
+                pass
     except OSError:
         # Unwritable checkout: links then last for this process only.
         return token_urlsafe(48)
