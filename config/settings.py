@@ -24,6 +24,24 @@ def secret_key():
         return token_urlsafe(48)
 
 
+def num_proxies():
+    """Parse the trusted reverse-proxy hop count for DRF throttling."""
+    raw = os.getenv("DJANGO_NUM_PROXIES")
+    if raw is None or raw == "":
+        return 0
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError(
+            f"DJANGO_NUM_PROXIES must be a non-negative integer, got {raw!r}."
+        ) from exc
+    if value < 0:
+        raise ValueError(
+            f"DJANGO_NUM_PROXIES must be a non-negative integer, got {raw!r}."
+        )
+    return value
+
+
 SECRET_KEY = secret_key()
 DEBUG = os.getenv("DJANGO_DEBUG") == "1"
 ALLOWED_HOSTS = os.getenv("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost,[::1]").split(
@@ -36,6 +54,7 @@ REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_AUTHENTICATION_CLASSES": [],
     "UNAUTHENTICATED_USER": None,
+    "NUM_PROXIES": num_proxies(),
 }
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
