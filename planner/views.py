@@ -1,6 +1,7 @@
 from urllib.parse import urlencode
 
 from django.conf import settings
+from django.core.cache import caches
 from django.http import FileResponse
 from django.shortcuts import render
 from django.urls import reverse
@@ -30,9 +31,20 @@ def geocoding_unavailable():
     )
 
 
-class PlaceSearchThrottle(AnonRateThrottle):
+class IsolatedAnonRateThrottle(AnonRateThrottle):
+    @property
+    def cache(self):
+        return caches["throttle"]
+
+
+class PlaceSearchThrottle(IsolatedAnonRateThrottle):
     scope = "place_search"
     rate = "60/min"
+
+
+class RouteThrottle(IsolatedAnonRateThrottle):
+    scope = "route"
+    rate = "30/min"
 
 
 class PlaceSearchView(APIView):
@@ -61,6 +73,7 @@ class RouteView(APIView):
     """Plan a driving route between two US places."""
 
     http_method_names = ("get", "options")
+    throttle_classes = (RouteThrottle,)
 
     def get(self, request):
         serializer = RouteQuerySerializer(data=request.query_params)

@@ -4,14 +4,16 @@ from unittest.mock import patch
 
 import numpy as np
 import requests
-from django.core.cache import cache
+from django.core.cache import cache, caches
 from django.test import SimpleTestCase, override_settings
 from rest_framework.test import APISimpleTestCase
 
+from planner import routing
 from planner.catalog import resolve, stations
 from planner.geometry import candidates
-from planner.routing import METERS_PER_MILE, Route
+from planner.routing import METERS_PER_MILE, Route, RoutingError
 from planner.tests.test_optimizer import option
+from planner.views import RouteThrottle
 
 
 def response(miles):
@@ -51,7 +53,9 @@ class ApiTests(APISimpleTestCase):
 
     def setUp(self):
         cache.clear()
+        caches["throttle"].clear()
         self.addCleanup(cache.clear)
+        self.addCleanup(caches["throttle"].clear)
 
     def test_map_sends_only_origin_to_external_tile_service(self):
         for path in ("/", "/map/"):
@@ -220,3 +224,93 @@ class ApiTests(APISimpleTestCase):
         self.assertEqual(self.client.get(self.url, self.params).status_code, 502)
         get.side_effect = requests.Timeout()
         self.assertEqual(self.client.get(self.url, self.params).status_code, 502)
+
+    @patch("planner.routing.drive", return_value=response([150]))
+    def test_initial_range_quantization_coalesces_cache_keys(self, drive):
+        first = self.client.get(self.url, {**self.params, "initial_range": "499.0001"})
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(first["X-Route-Cache"], "MISS")
+
+        second = self.client.get(self.url, {**self.params, "initial_range": "499.0002"})
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(second["X-Route-Cache"], "HIT")
+        drive.assert_called_once()
+
+        third = self.client.get(self.url, {**self.params, "initial_range": "499.1"})
+        self.assertEqual(third.status_code, 200)
+        self.assertEqual(third["X-Route-Cache"], "MISS")
+        self.assertEqual(drive.call_count, 2)
+
+    @patch("planner.routing.drive", return_value=response([0.05]))
+    def test_tiny_positive_initial_range_rounding_to_zero_is_rejected(self, drive):
+        for value in ["0.01", "0.04"]:
+            with self.subTest(initial_range=value):
+                result = self.client.get(
+                    self.url, {**self.params, "initial_range": value}
+                )
+                self.assertEqual(result.status_code, 400)
+                self.assertEqual(result.data["error"]["code"], "invalid_range")
+        drive.assert_not_called()
+
+        ok = self.client.get(self.url, {**self.params, "initial_range": "0.1"})
+        self.assertEqual(ok.status_code, 200)
+        drive.assert_called_once()
+
+    @patch("planner.routing.drive", return_value=response([150]))
+    def test_route_rate_limit_returns_429_and_survives_default_cache_eviction(
+        self, drive
+    ):
+        limit = int(RouteThrottle.rate.split("/")[0])
+        for i in range(limit):
+            result = self.client.get(
+                self.url, {**self.params, "initial_range": f"499.{i:04d}"}
+            )
+            self.assertEqual(result.status_code, 200)
+        # Flood the default LocMemCache past its default 300-entry limit.
+        for i in range(400):
+            cache.set(f"flood:{i}", i, timeout=60)
+        throttled = self.client.get(self.url, self.params)
+        self.assertEqual(throttled.status_code, 429)
+
+    @patch("planner.serializers.suggest")
+    @patch("planner.routing.drive", return_value=response([150]))
+    def test_uncached_free_text_locations_respect_route_throttle(self, drive, suggest):
+        with patch.object(RouteThrottle, "rate", "2/min"):
+            for _ in range(2):
+                self.assertEqual(
+                    self.client.get(self.url, self.params).status_code, 200
+                )
+            throttled = self.client.get(
+                self.url,
+                {
+                    "start": "Some Uncached Free Text Place A",
+                    "finish": "Some Uncached Free Text Place B",
+                },
+            )
+        self.assertEqual(throttled.status_code, 429)
+        suggest.assert_not_called()
+
+    @override_settings(OSRM_INTERVAL=1.0, OSRM_MAX_WAIT=2.0)
+    def test_routing_throttle_bounds_wait_and_fails_fast(self):
+        original_next = routing._next_request
+        routing._next_request = 0.0
+        self.addCleanup(setattr, routing, "_next_request", original_next)
+
+        with (
+            patch("planner.routing.time.monotonic", return_value=100.0),
+            patch("planner.routing.time.sleep") as sleep_mock,
+        ):
+            routing.throttle()  # delay 0.0 -> scheduled at 100.0, next 101.0
+            routing.throttle()  # delay 1.0 -> scheduled at 101.0, next 102.0
+            routing.throttle()  # delay 2.0 -> scheduled at 102.0, next 103.0
+            self.assertEqual(
+                [call.args[0] for call in sleep_mock.call_args_list], [1.0, 2.0]
+            )
+            # Fourth concurrent call would wait 3.0s > OSRM_MAX_WAIT (2.0s).
+            with self.assertRaises(RoutingError):
+                routing.throttle()
+            self.assertEqual(sleep_mock.call_count, 2)
+
+            result = self.client.get(self.url, self.params)
+            self.assertEqual(result.status_code, 502)
+            self.assertEqual(result.data["error"]["code"], "routing_unavailable")

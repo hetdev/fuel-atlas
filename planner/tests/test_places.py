@@ -2,7 +2,7 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 
 import requests
-from django.core.cache import cache
+from django.core.cache import cache, caches
 from rest_framework.test import APISimpleTestCase
 
 from .test_api import response
@@ -18,7 +18,9 @@ def feature(name, country, point):
 class PlaceSearchTests(APISimpleTestCase):
     def setUp(self):
         cache.clear()
+        caches["throttle"].clear()
         self.addCleanup(cache.clear)
+        self.addCleanup(caches["throttle"].clear)
 
     @patch("planner.geocoding.requests.get")
     @patch("planner.routing.drive", return_value=response([10]))

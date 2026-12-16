@@ -21,7 +21,8 @@ class RouteQuerySerializer(serializers.Serializer):
     initial_range = serializers.FloatField(max_value=RANGE, min_value=0, default=RANGE)
 
     def validate_initial_range(self, value):
-        if not value:
+        value = round(value, 1)
+        if value <= 0:
             raise serializers.ValidationError("Enter a number of miles above 0.")
         return value
 
