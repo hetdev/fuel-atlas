@@ -2,7 +2,9 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 
 import requests
+from django.conf import settings
 from django.core.cache import cache
+from django.test import override_settings
 from rest_framework.test import APISimpleTestCase
 
 from .test_api import response
@@ -115,3 +117,54 @@ class PlaceSearchTests(APISimpleTestCase):
             ).status_code,
             502,
         )
+
+    @patch("planner.geocoding.requests.get")
+    def test_throttle_ignores_rotating_x_forwarded_for_when_num_proxies_is_zero(
+        self, get
+    ):
+        get.return_value.json.return_value = {
+            "features": [feature("Dolphin Mall", "US", [-80.38, 25.79])]
+        }
+        for i in range(1, 61):
+            res = self.client.get(
+                "/api/places/",
+                {"q": f"place-{i}"},
+                HTTP_X_FORWARDED_FOR=f"198.51.100.{i}",
+            )
+            self.assertEqual(res.status_code, 200)
+        throttled = self.client.get(
+            "/api/places/",
+            {"q": "place-61"},
+            HTTP_X_FORWARDED_FOR="198.51.100.61",
+        )
+        self.assertEqual(throttled.status_code, 429)
+        self.assertEqual(get.call_count, 60)
+
+    @patch("planner.geocoding.requests.get")
+    def test_throttle_uses_rightmost_proxy_entry_when_num_proxies_is_one(self, get):
+        get.return_value.json.return_value = {
+            "features": [feature("Dolphin Mall", "US", [-80.38, 25.79])]
+        }
+        with override_settings(
+            REST_FRAMEWORK={**settings.REST_FRAMEWORK, "NUM_PROXIES": 1}
+        ):
+            for i in range(1, 61):
+                res = self.client.get(
+                    "/api/places/",
+                    {"q": f"proxied-place-{i}"},
+                    HTTP_X_FORWARDED_FOR=f"198.51.100.{i}, 203.0.113.10",
+                )
+                self.assertEqual(res.status_code, 200)
+            throttled = self.client.get(
+                "/api/places/",
+                {"q": "proxied-place-61"},
+                HTTP_X_FORWARDED_FOR="198.51.100.200, 203.0.113.10",
+            )
+            self.assertEqual(throttled.status_code, 429)
+            other_client = self.client.get(
+                "/api/places/",
+                {"q": "proxied-place-62"},
+                HTTP_X_FORWARDED_FOR="198.51.100.200, 203.0.113.11",
+            )
+            self.assertEqual(other_client.status_code, 200)
+        self.assertEqual(get.call_count, 61)

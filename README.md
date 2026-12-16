@@ -87,7 +87,7 @@ The model allows reaching a station with zero fuel. It assumes no reserve, time 
 
 Successful results are cached for one hour per process. Check the `X-Route-Cache` response header for `HIT` or `MISS`. A local Newman run measured about 2.2 seconds for an uncached Chicago–Dallas trip and 4 ms on repeat. Network times vary. The HTML map requests the same plan and normally gets a cache hit.
 
-Use the public service for light, single-process demonstrations. Calls are spaced at least a second apart in this process to respect the provider's [usage policy](https://routing.openstreetmap.de/about.html). For heavier workloads, set `OSRM_URL` to your own OSRM base URL and configure a shared cache. The default Django host list allows localhost only. `DJANGO_ALLOWED_HOSTS`, `DJANGO_SECRET_KEY` and `DJANGO_DEBUG` can be set through the environment.
+Use the public service for light, single-process demonstrations. Calls are spaced at least a second apart in this process to respect the provider's [usage policy](https://routing.openstreetmap.de/about.html). For heavier workloads, set `OSRM_URL` to your own OSRM base URL and configure a shared cache. The default Django host list allows localhost only. `DJANGO_ALLOWED_HOSTS`, `DJANGO_NUM_PROXIES`, `DJANGO_SECRET_KEY` and `DJANGO_DEBUG` can be set through the environment. `DJANGO_NUM_PROXIES` defaults to `0` so throttling keys on `REMOTE_ADDR`; set it to the exact number of trusted reverse proxies in front of Django when deployed behind a proxy.
 
 ## Data and coverage
 
